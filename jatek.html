@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Autópálya Ász - 2D Autós Játék</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        /* Egyedi stílusok és betűtípusok a játékos hangulathoz */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .font-racing {
+            font-family: 'Chakra Petch', sans-serif;
+        }
+
+        /* Játékvászon konténer */
+        #game-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 520px;
+            height: 100dvh;
+            margin: 0 auto;
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.8);
+            background: #1e293b;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Üveghatású (Glassmorphism) HUD panelek */
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        /* Érintőgombok animációja */
+        .touch-btn {
+            transition: transform 0.08s ease, background-color 0.15s ease;
+        }
+        .touch-btn:active, .touch-btn.active {
+            transform: scale(0.92);
+            background-color: rgba(56, 189, 248, 0.45);
+            border-color: #38bdf8;
+        }
+
+        /* Turbó csík pulzálás */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(245, 158, 11, 0.6); }
+            50% { box-shadow: 0 0 24px rgba(245, 158, 11, 1); }
+        }
+        .turbo-ready {
+            animation: pulseGlow 1.2s infinite;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <!-- Játékvászon -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Felső HUD (Pontszám, Rekord, Sebesség, Hang gomb) -->
+        <div id="hud" class="absolute top-0 left-0 right-0 p-3 sm:p-4 flex flex-col gap-2 pointer-events-none z-10 hidden">
+            <div class="flex justify-between items-start gap-2">
+                <!-- Pontszám és Érmék -->
+                <div class="hud-panel rounded-xl px-3.5 py-2 flex flex-col">
+                    <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Pontszám</span>
+                    <span id="scoreDisplay" class="font-racing text-2xl sm:text-3xl font-bold text-white leading-none">0</span>
+                    <div class="flex items-center gap-1.5 mt-1 text-amber-400 text-xs font-bold">
+                        <span>🪙</span>
+                        <span id="coinDisplay">0</span>
+                    </div>
+                </div>
+
+                <!-- Középső: Sebességmérő -->
+                <div class="hud-panel rounded-xl px-4 py-2 flex flex-col items-center">
+                    <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Sebesség</span>
+                    <div class="flex items-baseline gap-1">
+                        <span id="speedDisplay" class="font-racing text-2xl sm:text-3xl font-bold text-sky-400 leading-none">0</span>
+                        <span class="text-xs text-slate-300 font-semibold">km/h</span>
+                    </div>
+                </div>
+
+                <!-- Jobb oldal: Rekord és Hang kapcsoló -->
+                <div class="flex flex-col items-end gap-2">
+                    <button id="muteBtn" class="pointer-events-auto hud-panel hover:bg-slate-800 text-white p-2.5 rounded-xl transition flex items-center justify-center" title="Hang ki/be">
+                        <svg id="soundOnIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+                        <svg id="soundOffIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-rose-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+                    </button>
+                    <div class="hud-panel rounded-xl px-3 py-1.5 text-right">
+                        <span class="text-[10px] uppercase tracking-wider text-slate-400 block">Rekord</span>
+                        <span id="highScoreDisplay" class="font-racing text-sm font-bold text-amber-300">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Turbó (Nitró) állapotjelző sáv -->
+            <div class="hud-panel rounded-xl p-2 flex items-center gap-3">
+                <span class="font-racing text-xs font-bold uppercase tracking-wider text-amber-400 whitespace-nowrap">⚡ NITRÓ</span>
+                <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700">
+                    <div id="turboBar" class="h-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 rounded-full transition-all duration-100" style="width: 100%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Érintőképernyős vezérlők (Alsó sáv) -->
+        <div id="touchControls" class="absolute bottom-4 left-3 right-3 flex justify-between items-end z-10 pointer-events-none hidden">
+            <!-- Bal / Jobb kormányzás -->
+            <div class="flex gap-2.5 pointer-events-auto">
+                <button id="btnLeft" class="touch-btn hud-panel w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center text-white shadow-lg border-2 border-white/15" aria-label="Balra">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                </button>
+                <button id="btnRight" class="touch-btn hud-panel w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center text-white shadow-lg border-2 border-white/15" aria-label="Jobbra">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+            </div>
+
+            <!-- Nitró / Fék / Gáz -->
+            <div class="flex gap-2.5 pointer-events-auto">
+                <button id="btnBrake" class="touch-btn hud-panel w-14 h-16 sm:w-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center text-rose-400 shadow-lg border-2 border-rose-500/30" aria-label="Fék">
+                    <span class="font-racing font-bold text-xs">FÉK</span>
+                </button>
+                <button id="btnTurbo" class="touch-btn hud-panel w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex flex-col items-center justify-center text-amber-400 shadow-lg border-2 border-amber-500/40" aria-label="Nitró">
+                    <span class="text-xl">🔥</span>
+                    <span class="font-racing font-bold text-xs">NITRÓ</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Kezdőképernyő Overlay -->
+        <div id="startScreen" class="absolute inset-0 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+            <div class="mb-2 inline-block px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-300 text-xs font-bold tracking-widest uppercase">
+                Végtelenített Árkád Verseny
+            </div>
+            <h1 class="font-racing text-5xl sm:text-6xl font-bold italic text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-400 drop-shadow-lg mb-3">
+                AUTÓPÁLYA ÁSZ
+            </h1>
+            <p class="text-slate-300 text-sm sm:text-base max-w-sm mb-6 leading-relaxed">
+                Cikázz a forgalomban, gyűjtsd az aranyérméket és a nitró palackokat, és döntsd meg a sebességrekordot!
+            </p>
+
+            <!-- Autó színválasztó -->
+            <div class="hud-panel rounded-2xl p-4 mb-6 w-full max-w-xs">
+                <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold block mb-3">Válassz versenygépet</span>
+                <div class="flex justify-center gap-3" id="carColorPicker">
+                    <button data-color="#ef4444" data-accent="#991b1b" class="color-opt w-10 h-10 rounded-full bg-red-500 ring-4 ring-white transition transform scale-110" title="Tűzpiros"></button>
+                    <button data-color="#3b82f6" data-accent="#1e40af" class="color-opt w-10 h-10 rounded-full bg-blue-500 opacity-75 hover:opacity-100 transition" title="Kobaltkék"></button>
+                    <button data-color="#10b981" data-accent="#065f46" class="color-opt w-10 h-10 rounded-full bg-emerald-500 opacity-75 hover:opacity-100 transition" title="Smaragdzöld"></button>
+                    <button data-color="#f59e0b" data-accent="#92400e" class="color-opt w-10 h-10 rounded-full bg-amber-500 opacity-75 hover:opacity-100 transition" title="Aranysárga"></button>
+                    <button data-color="#a855f7" data-accent="#581c87" class="color-opt w-10 h-10 rounded-full bg-purple-500 opacity-75 hover:opacity-100 transition" title="Neonlila"></button>
+                </div>
+            </div>
+
+            <!-- Irányítás útmutató -->
+            <div class="grid grid-cols-2 gap-2.5 text-left text-xs text-slate-300 bg-slate-900/80 border border-slate-800 rounded-2xl p-4 mb-7 w-full max-w-xs">
+                <div class="flex items-center gap-2">
+                    <kbd class="px-2 py-1 bg-slate-800 rounded border border-slate-600 font-mono text-sky-400">◀ ▶</kbd>
+                    <span>Kormányzás</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <kbd class="px-2 py-1 bg-slate-800 rounded border border-slate-600 font-mono text-amber-400">SPACE</kbd>
+                    <span>Nitró turbó</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <kbd class="px-2 py-1 bg-slate-800 rounded border border-slate-600 font-mono text-emerald-400">▲ / W</kbd>
+                    <span>Gyorsítás</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <kbd class="px-2 py-1 bg-slate-800 rounded border border-slate-600 font-mono text-rose-400">▼ / S</kbd>
+                    <span>Fékezés</span>
+                </div>
+            </div>
+
+            <button id="startBtn" class="w-full max-w-xs py-4 px-8 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-racing font-bold text-xl tracking-wider uppercase shadow-lg shadow-sky-500/30 transform transition active:scale-95 cursor-pointer">
+                FUTAM INDÍTÁSA
+            </button>
+        </div>
+
+        <!-- Game Over (Ütközés) Overlay -->
+        <div id="gameOverScreen" class="absolute inset-0 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20 hidden">
+            <div class="w-16 h-16 rounded-full bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-3xl mb-3 animate-bounce">
+                💥
+            </div>
+            <h2 class="font-racing text-4xl sm:text-5xl font-bold text-rose-500 uppercase tracking-wide mb-1">
+                ÜTKÖZTÉL!
+            </h2>
+            <p id="newRecordBadge" class="hidden px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-bold uppercase tracking-wider mb-4">
+                🏆 Új egyéni rekord!
+            </p>
+
+            <!-- Eredménykártya -->
+            <div class="hud-panel rounded-2xl p-5 w-full max-w-xs mb-7 flex flex-col gap-3">
+                <div class="flex justify-between items-center border-b border-slate-700/70 pb-2.5">
+                    <span class="text-slate-400 text-sm">Elért pontszám:</span>
+                    <span id="finalScore" class="font-racing text-2xl font-bold text-white">0</span>
+                </div>
+                <div class="flex justify-between items-center border-b border-slate-700/70 pb-2.5">
+                    <span class="text-slate-400 text-sm">Gyűjtött érmék:</span>
+                    <span id="finalCoins" class="font-racing text-xl font-bold text-amber-400">0 🪙</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-slate-400 text-sm">Legjobb rekord:</span>
+                    <span id="finalHighScore" class="font-racing text-xl font-bold text-sky-400">0</span>
+                </div>
+            </div>
+
+            <button id="restartBtn" class="w-full max-w-xs py-4 px-8 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-racing font-bold text-xl tracking-wider uppercase shadow-lg shadow-emerald-500/30 transform transition active:scale-95 cursor-pointer">
+                ÚJRAINDÍTÁS ↻
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * WEB AUDIO API SZINTETIZÁTOR MOTOR (Külső hangfájlok nélkül)
+         * Motorhangot, érme csilingelést, turbó süvítést és ütközési robajt generál.
+         */
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.engineOsc = null;
+                this.engineGain = null;
+                this.isRunning = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                if (this.engineGain && this.ctx) {
+                    this.engineGain.gain.setTargetAtTime(this.muted ? 0 : 0.06, this.ctx.currentTime, 0.05);
+                }
+                return this.muted;
+            }
+
+            startEngine() {
+                if (this.muted) return;
+                this.init();
+                this.stopEngine();
+
+                try {
+                    this.engineOsc = this.ctx.createOscillator();
+                    this.engineGain = this.ctx.createGain();
+                    const filter = this.ctx.createBiquadFilter();
+
+                    this.engineOsc.type = 'sawtooth';
+                    this.engineOsc.frequency.value = 55;
+
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 240;
+
+                    this.engineGain.gain.value = this.muted ? 0 : 0.06;
+
+                    this.engineOsc.connect(filter);
+                    filter.connect(this.engineGain);
+                    this.engineGain.connect(this.ctx.destination);
+
+                    this.engineOsc.start();
+                    this.isRunning = true;
+                } catch (e) {
+                    console.warn('Audio hiba:', e);
+                }
+            }
+
+            updateEnginePitch(speedRatio, isTurbo) {
+                if (!this.isRunning || !this.engineOsc || !this.ctx || this.muted) return;
+                const baseFreq = 48 + speedRatio * 75 + (isTurbo ? 35 : 0);
+                this.engineOsc.frequency.setTargetAtTime(baseFreq, this.ctx.currentTime, 0.08);
+            }
+
+            stopEngine() {
+                if (this.engineOsc) {
+                    try {
+                        this.engineOsc.stop();
+                        this.engineOsc.disconnect();
+                    } catch (e) {}
+                    this.engineOsc = null;
+                }
+                this.isRunning = false;
+            }
+
+            playCoin() {
+                if (this.muted) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(987.77, now); // B5
+                osc.frequency.setValueAtTime(1318.51, now + 0.07); // E6
+
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.25);
+            }
+
+            playNitroPickup() {
+                if (this.muted) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.25);
+
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.28);
+            }
+
+            playCrash() {
+                if (this.muted) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const bufferSize = this.ctx.sampleRate * 0.55;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.18));
+                }
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(600, now);
+                filter.frequency.exponentialRampToValueAtTime(80, now + 0.5);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.35, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.55);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                noise.start(now);
+            }
+        }
+
+        /**
+         * FŐ JÁTÉK LOGIKA ÉS RENDERELŐ MOTOR
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const wrapper = document.getElementById('game-wrapper');
+        const sound = new SoundEngine();
+
+        // UI Elemek
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const hud = document.getElementById('hud');
+        const touchControls = document.getElementById('touchControls');
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const coinDisplay = document.getElementById('coinDisplay');
+        const speedDisplay = document.getElementById('speedDisplay');
+        const highScoreDisplay = document.getElementById('highScoreDisplay');
+        const turboBar = document.getElementById('turboBar');
+
+        const finalScoreEl = document.getElementById('finalScore');
+        const finalCoinsEl = document.getElementById('finalCoins');
+        const finalHighScoreEl = document.getElementById('finalHighScore');
+        const newRecordBadge = document.getElementById('newRecordBadge');
+
+        // Játék állapotváltozók
+        let gameState = 'MENU'; // MENU, PLAYING, GAMEOVER
+        let animationFrameId = null;
+        let lastTime = 0;
+
+        // Vászon méretek és úttest arányok
+        let width = 0;
+        let height = 0;
+        const LANE_COUNT = 4;
+        let roadMargin = 36;
+        let roadWidth = 0;
+        let laneWidth = 0;
+
+        // Pontozás és statisztikák
+        let score = 0;
+        let coins = 0;
+        let highScore = parseInt(localStorage.getItem('autopalya_asz_highscore') || '0', 10);
+        highScoreDisplay.textContent = highScore;
+
+        // Sebesség és nehézség
+        let baseSpeed = 340; // pixel / másodperc
+        let currentSpeed = 340;
+        let maxSpeed = 880;
+        let roadOffset = 0;
+        let screenShake = 0;
+
+        // Játékos autó objektum
+        const player = {
+            x: 0,
+            y: 0,
+            width: 44,
+            height: 82,
+            vx: 0,
+            maxVx: 420,
+            color: '#ef4444',
+            accentColor: '#991b1b',
+            tilt: 0,
+            turboFuel: 100,
+            isTurboActive: false,
+            invulnerableTimer: 0
+        };
+
+        // Dinamikus entitások listái
+        let trafficCars = [];
+        let collectibles = [];
+        let particles = [];
+        let floatingTexts = [];
+        let sceneryObjects = [];
+
+        // Időzítők
+        let trafficSpawnTimer = 0;
+        let collectibleSpawnTimer = 0;
+
+        // Bemeneti állapotok
+        const keys = {
+            left: false,
+            right: false,
+            up: false,
+            down: false,
+            turbo: false
+        };
+
+        // Vászon átméretezése
+        function resizeCanvas() {
+            const rect = wrapper.getBoundingClientRect();
+            width = rect.width;
+            height = rect.height;
+            canvas.width = width;
+            canvas.height = height;
+
+            roadMargin = Math.max(24, width * 0.08);
+            roadWidth = width - roadMargin * 2;
+            laneWidth = roadWidth / LANE_COUNT;
+
+            player.width = Math.min(46, laneWidth * 0.56);
+            player.height = player.width * 1.85;
+
+            if (gameState === 'MENU') {
+                player.x = width / 2;
+                player.y = height - player.height - 90;
+            } else {
+                player.x = Math.max(roadMargin + player.width / 2, Math.min(width - roadMargin - player.width / 2, player.x));
+                player.y = height - player.height - (isTouchDevice() ? 115 : 45);
+            }
+        }
+
+        function isTouchDevice() {
+            return ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // Autó színválasztó események
+        document.querySelectorAll('.color-opt').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.color-opt').forEach(b => {
+                    b.classList.remove('ring-4', 'ring-white', 'scale-110');
+                    b.classList.add('opacity-75');
+                });
+                btn.classList.add('ring-4', 'ring-white', 'scale-110');
+                btn.classList.remove('opacity-75');
+                player.color = btn.dataset.color;
+                player.accentColor = btn.dataset.accent;
+            });
+        });
+
+        // Hang némítás gomb
+        document.getElementById('muteBtn').addEventListener('click', () => {
+            const isMuted = sound.toggleMute();
+            document.getElementById('soundOnIcon').classList.toggle('hidden', isMuted);
+            document.getElementById('soundOffIcon').classList.toggle('hidden', !isMuted);
+        });
+
+        // Billentyűzet figyelése
+        window.addEventListener('keydown', (e) => {
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', ' '].includes(e.key)) {
+                e.preventDefault();
+            }
+            const k = e.key.toLowerCase();
+            if (k === 'arrowleft' || k === 'a') keys.left = true;
+            if (k === 'arrowright' || k === 'd') keys.right = true;
+            if (k === 'arrowup' || k === 'w') keys.up = true;
+            if (k === 'arrowdown' || k === 's') keys.down = true;
+            if (k === ' ' || k === 'shift') keys.turbo = true;
+
+            if (e.key === 'Enter' && gameState !== 'PLAYING') {
+                startGame();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            if (k === 'arrowleft' || k === 'a') keys.left = false;
+            if (k === 'arrowright' || k === 'd') keys.right = false;
+            if (k === 'arrowup' || k === 'w') keys.up = false;
+            if (k === 'arrowdown' || k === 's') keys.down = false;
+            if (k === ' ' || k === 'shift') keys.turbo = false;
+        });
+
+        // Érintőgombok kötése
+        function bindTouchButton(id, keyName) {
+            const el = document.getElementById(id);
+            const start = (e) => {
+                e.preventDefault();
+                keys[keyName] = true;
+                el.classList.add('active');
+            };
+            const end = (e) => {
+                e.preventDefault();
+                keys[keyName] = false;
+                el.classList.remove('active');
+            };
+            el.addEventListener('touchstart', start, { passive: false });
+            el.addEventListener('touchend', end, { passive: false });
+            el.addEventListener('touchcancel', end, { passive: false });
+            el.addEventListener('mousedown', start);
+            el.addEventListener('mouseup', end);
+            el.addEventListener('mouseleave', end);
+        }
+
+        bindTouchButton('btnLeft', 'left');
+        bindTouchButton('btnRight', 'right');
+        bindTouchButton('btnBrake', 'down');
+        bindTouchButton('btnTurbo', 'turbo');
+
+        // Start & Restart gombok
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('restartBtn').addEventListener('click', startGame);
+
+        /**
+         * Új játék indítása / alaphelyzetbe állítás
+         */
+        function startGame() {
+            resizeCanvas();
+            gameState = 'PLAYING';
+            score = 0;
+            coins = 0;
+            baseSpeed = 350;
+            currentSpeed = 350;
+            roadOffset = 0;
+            screenShake = 0;
+
+            player.x = width / 2;
+            player.y = height - player.height - (isTouchDevice() ? 115 : 45);
+            player.vx = 0;
+            player.tilt = 0;
+            player.turboFuel = 100;
+            player.isTurboActive = false;
+
+            trafficCars = [];
+            collectibles = [];
+            particles = [];
+            floatingTexts = [];
+            sceneryObjects = [];
+
+            // Kezdeti út menti fák/bokrok feltöltése
+            for (let y = -50; y < height + 50; y += 95) {
+                spawnSceneryAt(y);
+            }
+
+            trafficSpawnTimer = 0.6;
+            collectibleSpawnTimer = 1.2;
+
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            hud.classList.remove('hidden');
+            touchControls.classList.remove('hidden');
+
+            sound.startEngine();
+            lastTime = performance.now();
+
+            if (!animationFrameId) {
+                animationFrameId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        /**
+         * Játék vége (Ütközés)
+         */
+        function triggerGameOver() {
+            gameState = 'GAMEOVER';
+            sound.stopEngine();
+            sound.playCrash();
+            screenShake = 18;
+
+            // Robbanás részecskék generálása
+            for (let i = 0; i < 45; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const spd = 80 + Math.random() * 320;
+                const colors = ['#ef4444', '#f97316', '#facc15', '#ffffff', '#475569'];
+                particles.push({
+                    x: player.x,
+                    y: player.y,
+                    vx: Math.cos(angle) * spd,
+                    vy: Math.sin(angle) * spd,
+                    size: 3 + Math.random() * 6,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    life: 0.6 + Math.random() * 0.5,
+                    maxLife: 1.1
+                });
+            }
+
+            const finalIntScore = Math.floor(score);
+            let isNewRecord = false;
+            if (finalIntScore > highScore) {
+                highScore = finalIntScore;
+                localStorage.setItem('autopalya_asz_highscore', highScore.toString());
+                highScoreDisplay.textContent = highScore;
+                isNewRecord = true;
+            }
+
+            finalScoreEl.textContent = finalIntScore;
+            finalCoinsEl.textContent = `${coins} 🪙`;
+            finalHighScoreEl.textContent = highScore;
+            newRecordBadge.classList.toggle('hidden', !isNewRecord);
+
+            setTimeout(() => {
+                if (gameState === 'GAMEOVER') {
+                    hud.classList.add('hidden');
+                    touchControls.classList.add('hidden');
+                    gameOverScreen.classList.remove('hidden');
+                }
+            }, 650);
+        }
+
+        /**
+         * Út menti dekorációk generálása
+         */
+        function spawnSceneryAt(yPos) {
+            const sides = ['left', 'right'];
+            sides.forEach(side => {
+                if (Math.random() < 0.75) {
+                    const x = side === 'left'
+                        ? Math.random() * (roadMargin - 12) + 6
+                        : width - roadMargin + 6 + Math.random() * (roadMargin - 12);
+                    sceneryObjects.push({
+                        x,
+                        y: yPos,
+                        radius: 8 + Math.random() * 10,
+                        color: Math.random() > 0.3 ? '#15803d' : '#166534'
+                    });
+                }
+            });
+        }
+
+        /**
+         * Forgalomban haladó akadályautók generálása
+         */
+        function spawnTrafficCar() {
+            // Véletlenszerű sáv kiválasztása úgy, hogy mindig maradjon szabad út
+            const occupiedLanes = new Set();
+            trafficCars.forEach(car => {
+                if (car.y < 180) occupiedLanes.add(car.lane);
+            });
+
+            if (occupiedLanes.size >= LANE_COUNT - 1) return;
+
+            let lane;
+            let attempts = 0;
+            do {
+                lane = Math.floor(Math.random() * LANE_COUNT);
+                attempts++;
+            } while (occupiedLanes.has(lane) && attempts < 10);
+
+            if (occupiedLanes.has(lane)) return;
+
+            const types = [
+                { name: 'sedan', wRatio: 0.54, hRatio: 1.8, speedMult: 0.48, colors: ['#e2e8f0', '#64748b', '#0ea5e9', '#8b5cf6', '#f43f5e'] },
+                { name: 'sport', wRatio: 0.52, hRatio: 1.85, speedMult: 0.62, colors: ['#facc15', '#fb923c', '#ec4899'] },
+                { name: 'truck', wRatio: 0.62, hRatio: 2.55, speedMult: 0.35, colors: ['#cbd5e1', '#94a3b8', '#d97706', '#0284c7'] }
+            ];
+
+            const type = types[Math.floor(Math.random() * types.length)];
+            const carW = Math.min(50, laneWidth * type.wRatio);
+            const carH = carW * type.hRatio;
+            const laneCenterX = roadMargin + lane * laneWidth + laneWidth / 2;
+
+            trafficCars.push({
+                lane,
+                x: laneCenterX,
+                y: -carH - 30,
+                width: carW,
+                height: carH,
+                speed: baseSpeed * type.speedMult * (0.9 + Math.random() * 0.2),
+                color: type.colors[Math.floor(Math.random() * type.colors.length)],
+                isTruck: type.name === 'truck'
+            });
+        }
+
+        /**
+         * Érmék és Nitró palackok generálása
+         */
+        function spawnCollectible() {
+            const lane = Math.floor(Math.random() * LANE_COUNT);
+            const laneCenterX = roadMargin + lane * laneWidth + laneWidth / 2;
+            const isNitro = Math.random() < 0.24; // 24% esély nitró palackra
+
+            collectibles.push({
+                x: laneCenterX,
+                y: -40,
+                radius: isNitro ? 15 : 13,
+                type: isNitro ? 'nitro' : 'coin',
+                pulse: 0
+            });
+        }
+
+        /**
+         * Lebegő szöveges visszajelzés (+50, NITRÓ!)
+         */
+        function addFloatingText(x, y, text, color) {
+            floatingTexts.push({
+                x,
+                y,
+                text,
+                color,
+                life: 0.85
+            });
+        }
+
+        /**
+         * Fő frissítési ciklus (Fizika, ütközések, pontszám)
+         */
+        function update(dt) {
+            if (screenShake > 0) {
+                screenShake = Math.max(0, screenShake - dt * 45);
+            }
+
+            // Részecskék frissítése akkor is, ha Game Over van
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            if (gameState !== 'PLAYING') return;
+
+            // Nehézség fokozatos növelése
+            baseSpeed = Math.min(maxSpeed, baseSpeed + dt * 7.5);
+
+            // Turbó (Nitró) kezelése
+            if (keys.turbo && player.turboFuel > 2) {
+                player.isTurboActive = true;
+                player.turboFuel = Math.max(0, player.turboFuel - dt * 36);
+            } else {
+                player.isTurboActive = false;
+                // Lassú visszatöltődés
+                player.turboFuel = Math.min(100, player.turboFuel + dt * 4.5);
+            }
+
+            // Aktuális sebesség kiszámítása
+            let targetSpeed = baseSpeed;
+            if (keys.up) targetSpeed *= 1.22;
+            if (keys.down) targetSpeed *= 0.62;
+            if (player.isTurboActive) targetSpeed *= 1.48;
+
+            currentSpeed += (targetSpeed - currentSpeed) * Math.min(1, dt * 6);
+
+            // Motorhang moduláció
+            const speedRatio = Math.min(1.5, currentSpeed / 650);
+            sound.updateEnginePitch(speedRatio, player.isTurboActive);
+
+            // Pontszám növelése a megtett távolság alapján
+            score += (currentSpeed * dt) * 0.045 * (player.isTurboActive ? 1.5 : 1);
+
+            // Játékos oldalirányú mozgása
+            let moveDir = 0;
+            if (keys.left) moveDir -= 1;
+            if (keys.right) moveDir += 1;
+
+            const targetVx = moveDir * player.maxVx;
+            player.vx += (targetVx - player.vx) * Math.min(1, dt * 14);
+            player.x += player.vx * dt;
+
+            // Autó dőlésszöge kanyarodáskor
+            const targetTilt = (player.vx / player.maxVx) * 0.16;
+            player.tilt += (targetTilt - player.tilt) * Math.min(1, dt * 15);
+
+            // Úttest széleinek korlátozása
+            const minX = roadMargin + player.width / 2 + 4;
+            const maxX = width - roadMargin - player.width / 2 - 4;
+            if (player.x < minX) {
+                player.x = minX;
+                player.vx = 0;
+            } else if (player.x > maxX) {
+                player.x = maxX;
+                player.vx = 0;
+            }
+
+            // Kipufogó / Nitró láng részecskék
+            if (player.isTurboActive || Math.random() < 0.45) {
+                particles.push({
+                    x: player.x + (Math.random() - 0.5) * 12,
+                    y: player.y + player.height / 2 + 4,
+                    vx: (Math.random() - 0.5) * 30,
+                    vy: currentSpeed * 0.4 + 80,
+                    size: player.isTurboActive ? 5 + Math.random() * 5 : 2.5 + Math.random() * 2.5,
+                    color: player.isTurboActive ? (Math.random() > 0.4 ? '#38bdf8' : '#f59e0b') : 'rgba(203, 213, 225, 0.35)',
+                    life: player.isTurboActive ? 0.25 : 0.2,
+                    maxLife: 0.25
+                });
+            }
+
+            // Útburkolati jelek és környezet görgetése
+            roadOffset = (roadOffset + currentSpeed * dt) % 80;
+
+            for (let i = sceneryObjects.length - 1; i >= 0; i--) {
+                sceneryObjects[i].y += currentSpeed * dt;
+                if (sceneryObjects[i].y > height + 40) {
+                    sceneryObjects.splice(i, 1);
+                }
+            }
+            if (sceneryObjects.length < 18 && Math.random() < dt * 6) {
+                spawnSceneryAt(-30);
+            }
+
+            // Új forgalmi autók időzítése
+            trafficSpawnTimer -= dt;
+            if (trafficSpawnTimer <= 0) {
+                spawnTrafficCar();
+                const difficultyFactor = Math.max(0.42, 1.35 - (baseSpeed - 350) / 550);
+                trafficSpawnTimer = difficultyFactor * (0.75 + Math.random() * 0.5);
+            }
+
+            // Forgalmi autók mozgatása és ütközésvizsgálat
+            for (let i = trafficCars.length - 1; i >= 0; i--) {
+                const car = trafficCars[i];
+                const relSpeed = currentSpeed - car.speed;
+                car.y += relSpeed * dt;
+
+                // Megelőzés bónusz pont
+                if (!car.passed && car.y > player.y + player.height) {
+                    car.passed = true;
+                    score += 25;
+                    addFloatingText(car.x, car.y - 20, '+25', '#94a3b8');
+                }
+
+                // Dobozos (AABB) ütközésvizsgálat enyhe ráhagyással a fair játékélményért
+                const padX = 5;
+                const padY = 6;
+                if (
+                    Math.abs(player.x - car.x) < (player.width + car.width) / 2 - padX &&
+                    Math.abs(player.y - car.y) < (player.height + car.height) / 2 - padY
+                ) {
+                    triggerGameOver();
+                    return;
+                }
+
+                if (car.y > height + 220) {
+                    trafficCars.splice(i, 1);
+                }
+            }
+
+            // Érmék és nitrók időzítése
+            collectibleSpawnTimer -= dt;
+            if (collectibleSpawnTimer <= 0) {
+                spawnCollectible();
+                collectibleSpawnTimer = 0.95 + Math.random() * 1.1;
+            }
+
+            // Érmék mozgatása és felvétele
+            for (let i = collectibles.length - 1; i >= 0; i--) {
+                const item = collectibles[i];
+                item.y += currentSpeed * dt;
+                item.pulse += dt * 6;
+
+                const dist = Math.hypot(player.x - item.x, player.y - item.y);
+                if (dist < player.width * 0.65 + item.radius) {
+                    if (item.type === 'coin') {
+                        coins += 1;
+                        score += 100;
+                        sound.playCoin();
+                        addFloatingText(item.x, item.y, '+100', '#facc15');
+                    } else {
+                        player.turboFuel = Math.min(100, player.turboFuel + 45);
+                        score += 50;
+                        sound.playNitroPickup();
+                        addFloatingText(item.x, item.y, 'NITRÓ +45%', '#38bdf8');
+                    }
+                    collectibles.splice(i, 1);
+                    continue;
+                }
+
+                if (item.y > height + 50) {
+                    collectibles.splice(i, 1);
+                }
+            }
+
+            // Lebegő szövegek frissítése
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                const ft = floatingTexts[i];
+                ft.y -= 55 * dt;
+                ft.life -= dt;
+                if (ft.life <= 0) floatingTexts.splice(i, 1);
+            }
+
+            // HUD frissítése
+            scoreDisplay.textContent = Math.floor(score);
+            coinDisplay.textContent = coins;
+            speedDisplay.textContent = Math.round(currentSpeed * 0.34);
+            turboBar.style.width = `${player.turboFuel}%`;
+            turboBar.parentElement.classList.toggle('turbo-ready', player.turboFuel > 85);
+        }
+
+        /**
+         * Részletgazdag felülnézetes autó kirajzolása Canvas-re
+         */
+        function drawCar(x, y, w, h, color, accentColor, tilt = 0, isPlayer = false, isTruck = false) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(tilt);
+
+            // Árnyék az autó alatt
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+            ctx.beginPath();
+            ctx.roundRect(-w / 2 + 4, -h / 2 + 6, w, h, 8);
+            ctx.fill();
+
+            // Kerekek
+            ctx.fillStyle = '#0f172a';
+            const wheelW = 5;
+            const wheelH = h * 0.2;
+            ctx.fillRect(-w / 2 - 2, -h * 0.34, wheelW, wheelH);
+            ctx.fillRect(w / 2 - 3, -h * 0.34, wheelW, wheelH);
+            ctx.fillRect(-w / 2 - 2, h * 0.16, wheelW, wheelH);
+            ctx.fillRect(w / 2 - 3, h * 0.16, wheelW, wheelH);
+
+            // Karosszéria alap
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.roundRect(-w / 2, -h / 2, w, h, isTruck ? 5 : 10);
+            ctx.fill();
+
+            if (isTruck) {
+                // Teherautó raktér és vezetőfülke
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+                ctx.fillRect(-w / 2 + 4, -h / 2 + h * 0.28, w - 8, h * 0.68);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(-w / 2 + 4, -h / 2 + h * 0.28, w - 8, h * 0.68);
+
+                // Szélvédő
+                ctx.fillStyle = '#1e293b';
+                ctx.beginPath();
+                ctx.roundRect(-w / 2 + 4, -h / 2 + 8, w - 8, h * 0.14, 3);
+                ctx.fill();
+            } else {
+                // Versenycsíkok játékos autón
+                if (isPlayer) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                    ctx.fillRect(-w * 0.14, -h / 2 + 2, w * 0.08, h - 4);
+                    ctx.fillRect(w * 0.06, -h / 2 + 2, w * 0.08, h - 4);
+                }
+
+                // Első szélvédő
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.roundRect(-w / 2 + 5, -h * 0.22, w - 10, h * 0.2, 4);
+                ctx.fill();
+
+                // Tető
+                ctx.fillStyle = accentColor || color;
+                ctx.beginPath();
+                ctx.roundRect(-w / 2 + 6, -h * 0.01, w - 12, h * 0.24, 4);
+                ctx.fill();
+
+                // Hátsó szélvédő
+                ctx.fillStyle = '#1e293b';
+                ctx.beginPath();
+                ctx.roundRect(-w / 2 + 6, h * 0.25, w - 12, h * 0.13, 3);
+                ctx.fill();
+            }
+
+            // Első fényszórók és fénycsóva
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(-w / 2 + 4, -h / 2 + 1, 7, 4);
+            ctx.fillRect(w / 2 - 11, -h / 2 + 1, 7, 4);
+
+            if (isPlayer) {
+                const beamGrad = ctx.createLinearGradient(0, -h / 2, 0, -h / 2 - 85);
+                beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.26)');
+                beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+                ctx.fillStyle = beamGrad;
+                ctx.beginPath();
+                ctx.moveTo(-w / 2 + 4, -h / 2);
+                ctx.lineTo(-w / 2 - 14, -h / 2 - 85);
+                ctx.lineTo(w / 2 + 14, -h / 2 - 85);
+                ctx.lineTo(w / 2 - 4, -h / 2);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Hátsó féklámpák
+            ctx.fillStyle = (isPlayer && keys.down) ? '#ff1e1e' : '#dc2626';
+            ctx.fillRect(-w / 2 + 4, h / 2 - 4, 8, 3);
+            ctx.fillRect(w / 2 - 12, h / 2 - 4, 8, 3);
+
+            ctx.restore();
+        }
+
+        /**
+         * Teljes játéktér kirajzolása
+         */
+        function draw() {
+            ctx.save();
+
+            // Képernyőrázkódás ütközéskor
+            if (screenShake > 0) {
+                const dx = (Math.random() - 0.5) * screenShake;
+                const dy = (Math.random() - 0.5) * screenShake;
+                ctx.translate(dx, dy);
+            }
+
+            // Füves útpadka háttér
+            ctx.fillStyle = '#14532d';
+            ctx.fillRect(0, 0, width, height);
+
+            // Út menti fák/bokrok
+            sceneryObjects.forEach(obj => {
+                ctx.fillStyle = 'rgba(0,0,0,0.25)';
+                ctx.beginPath();
+                ctx.arc(obj.x + 3, obj.y + 4, obj.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = obj.color;
+                ctx.beginPath();
+                ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Aszfalt úttest
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(roadMargin, 0, roadWidth, height);
+
+            // Piros-fehér rázókő az út két szélén
+            const curbW = 6;
+            const segH = 40;
+            for (let y = -segH + (roadOffset % (segH * 2)); y < height; y += segH) {
+                const isRed = Math.floor((y - roadOffset) / segH) % 2 === 0;
+                ctx.fillStyle = isRed ? '#ef4444' : '#f8fafc';
+                ctx.fillRect(roadMargin - curbW, y, curbW, segH);
+                ctx.fillRect(width - roadMargin, y, curbW, segH);
+            }
+
+            // Sávelválasztó szaggatott vonalak
+            ctx.strokeStyle = 'rgba(248, 250, 252, 0.38)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([36, 44]);
+            ctx.lineDashOffset = -roadOffset;
+
+            for (let i = 1; i < LANE_COUNT; i++) {
+                const laneX = roadMargin + i * laneWidth;
+                ctx.beginPath();
+                ctx.moveTo(laneX, 0);
+                ctx.lineTo(laneX, height);
+                ctx.stroke();
+            }
+            ctx.setLineDash([]);
+
+            // Felvehető tárgyak (Érmék és Nitró)
+            collectibles.forEach(item => {
+                const scale = 1 + Math.sin(item.pulse) * 0.08;
+                ctx.save();
+                ctx.translate(item.x, item.y);
+                ctx.scale(scale, scale);
+
+                if (item.type === 'coin') {
+                    // Aranyérme
+                    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, item.radius + 5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#facc15';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.strokeStyle = '#ca8a04';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#854d0e';
+                    ctx.font = 'bold 13px Inter';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('$', 0, 1);
+                } else {
+                    // Nitró palack
+                    ctx.fillStyle = 'rgba(56, 189, 248, 0.3)';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, item.radius + 6, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#0284c7';
+                    ctx.beginPath();
+                    ctx.roundRect(-9, -13, 18, 26, 6);
+                    ctx.fill();
+
+                    ctx.strokeStyle = '#7dd3fc';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 11px Chakra Petch';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('N2O', 0, 1);
+                }
+                ctx.restore();
+            });
+
+            // Forgalomban haladó autók
+            trafficCars.forEach(car => {
+                drawCar(car.x, car.y, car.width, car.height, car.color, null, 0, false, car.isTruck);
+            });
+
+            // Részecskék (kipufogó, nitró láng, ütközés)
+            particles.forEach(p => {
+                ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1;
+
+            // Játékos autója (ha még nem ütközött)
+            if (gameState !== 'GAMEOVER') {
+                drawCar(player.x, player.y, player.width, player.height, player.color, player.accentColor, player.tilt, true, false);
+            }
+
+            // Lebegő pontszám feliratok
+            floatingTexts.forEach(ft => {
+                ctx.globalAlpha = Math.min(1, ft.life * 1.5);
+                ctx.fillStyle = ft.color;
+                ctx.font = 'bold 16px "Chakra Petch", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(ft.text, ft.x, ft.y);
+            });
+            ctx.globalAlpha = 1;
+
+            // Turbó sebességvonalak a képernyő szélén
+            if (player.isTurboActive && gameState === 'PLAYING') {
+                const grad = ctx.createRadialGradient(width / 2, height / 2, width * 0.25, width / 2, height / 2, width * 0.75);
+                grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+                grad.addColorStop(1, 'rgba(56, 189, 248, 0.22)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, width, height);
+            }
+
+            ctx.restore();
+        }
+
+        /**
+         * Fő animációs hurok (requestAnimationFrame)
+         */
+        function gameLoop(timestamp) {
+            const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+            lastTime = timestamp;
+
+            update(dt);
+            draw();
+
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // Kezdeti betöltés
+        window.onload = function () {
+            resizeCanvas();
+            for (let y = -50; y < height + 50; y += 95) {
+                spawnSceneryAt(y);
+            }
+            draw();
+        };
+    </script>
+</body>
+</html>
